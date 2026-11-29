@@ -39,6 +39,7 @@ public struct FaceInfo: Sendable {
     public let mouthOpen: Double
     public let smile: Double
     public let brow: Double
+    public let turn: Double
 }
 
 private func mean(_ values: [CGFloat]) -> Double {
@@ -49,6 +50,7 @@ func faceInfo(_ face: VNFaceObservation) -> FaceInfo {
     var mouthOpen = 0.0
     var smile = 0.0
     var brow = 0.0
+    var turn = 0.0
     let landmarks = face.landmarks
     let outer = landmarks?.outerLips?.normalizedPoints ?? []
     let inner = landmarks?.innerLips?.normalizedPoints ?? []
@@ -63,7 +65,16 @@ func faceInfo(_ face: VNFaceObservation) -> FaceInfo {
        let leftEye = landmarks?.leftEye?.normalizedPoints, let rightEye = landmarks?.rightEye?.normalizedPoints {
         brow = (mean(leftBrow.map(\.y)) + mean(rightBrow.map(\.y))) / 2 - (mean(leftEye.map(\.y)) + mean(rightEye.map(\.y))) / 2
     }
-    return FaceInfo(box: face.boundingBox, mouthOpen: mouthOpen, smile: smile, brow: brow)
+    if let leftEye = landmarks?.leftEye?.normalizedPoints, let rightEye = landmarks?.rightEye?.normalizedPoints,
+       let nose = landmarks?.nose?.normalizedPoints, !nose.isEmpty {
+        let leftX = mean(leftEye.map(\.x))
+        let rightX = mean(rightEye.map(\.x))
+        let span = abs(rightX - leftX)
+        if span > 0 {
+            turn = (mean(nose.map(\.x)) - (leftX + rightX) / 2) / span
+        }
+    }
+    return FaceInfo(box: face.boundingBox, mouthOpen: mouthOpen, smile: smile, brow: brow, turn: turn)
 }
 
 func faceInfos(with handler: VNImageRequestHandler) throws -> [FaceInfo] {
@@ -78,7 +89,7 @@ func joinedText(_ texts: [RecognizedText]) -> String {
 
 func faceLines(_ faces: [FaceInfo]) -> String {
     faces.map { f in
-        "\(f.box.origin.x)\t\(f.box.origin.y)\t\(f.box.width)\t\(f.box.height)\t\(f.mouthOpen)\t\(f.smile)\t\(f.brow)"
+        "\(f.box.origin.x)\t\(f.box.origin.y)\t\(f.box.width)\t\(f.box.height)\t\(f.mouthOpen)\t\(f.smile)\t\(f.brow)\t\(f.turn)"
     }.joined(separator: "\n")
 }
 
