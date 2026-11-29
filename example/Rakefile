@@ -1,0 +1,35 @@
+require "shellwords"
+
+EXAMPLE_DIR   = __dir__
+PICORUBY_DIR  = ENV["PICORUBY_DIR"] || File.join(EXAMPLE_DIR, "picoruby")
+BUILD_DIR     = File.join(EXAMPLE_DIR, "build")
+HOST_BIN      = File.join(BUILD_DIR, "host", "bin", "picoruby-vision-example")
+CONFIG        = File.join(EXAMPLE_DIR, "build_config.rb")
+FIXTURE       = File.expand_path("../test/fixtures/sample_jp.png", EXAMPLE_DIR)
+PICORUBY_REPO = "https://github.com/picoruby/picoruby"
+
+task :picoruby do
+  next if Dir.exist?(File.join(PICORUBY_DIR, ".git"))
+  sh "git", "clone", "--recursive", PICORUBY_REPO, PICORUBY_DIR
+end
+
+desc "Clone picoruby (if needed) and build the single binary into example/build"
+task build: :picoruby do
+  sh({ "MRUBY_CONFIG" => CONFIG, "MRUBY_BUILD_DIR" => BUILD_DIR }, "cd #{PICORUBY_DIR.shellescape} && rake")
+  raise "build finished but #{HOST_BIN} is missing" unless File.executable?(HOST_BIN)
+end
+
+desc "Run the binary against the bundled Japanese text image (VISION_FACE=<image> adds a face check)"
+task :run do
+  raise "Not built. Run `rake build` first." unless File.executable?(HOST_BIN)
+  out = IO.popen({ "VISION_IMAGE" => FIXTURE }, [HOST_BIN], err: [:child, :out], &:read)
+  puts out
+  raise "example did not finish with ok" unless out.lines.last&.strip == "ok"
+end
+
+desc "Remove example/build"
+task :clean do
+  rm_rf BUILD_DIR
+end
+
+task default: [:build, :run]
