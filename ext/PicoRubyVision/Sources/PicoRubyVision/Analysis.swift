@@ -3,6 +3,8 @@ import Foundation
 import ImageIO
 import Vision
 
+let minimumTextConfidence: VNConfidence = 0.5
+
 enum AnalysisError: Error {
     case unreadableImage
 }
@@ -27,7 +29,8 @@ func recognizedTexts(with handler: VNImageRequestHandler) throws -> [RecognizedT
     request.usesLanguageCorrection = true
     try handler.perform([request])
     return (request.results ?? []).compactMap { observation in
-        observation.topCandidates(1).first.map { RecognizedText(box: observation.boundingBox, string: $0.string) }
+        guard let best = observation.topCandidates(1).first, best.confidence >= minimumTextConfidence else { return nil }
+        return RecognizedText(box: observation.boundingBox, string: best.string)
     }
 }
 

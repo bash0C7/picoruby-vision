@@ -29,7 +29,8 @@ Vision::Camera.stop
 - `Camera.start` returns at once. The camera runs on its own queue, detects faces every `interval_ms` and recognizes text every `text_interval_ms`, and keeps only the latest result. `snapshot` reads that result without blocking.
 - `snapshot[:seq]` increases with every analyzed frame.
 - `snapshot[:state]` is `"starting"`, `"running"`, `"stopped"`, `"denied"` (no camera permission), `"unavailable"` (no camera), or `"error: ..."`.
-- On iOS the front camera's frames are rotated to portrait and mirrored, so boxes match what the user sees on screen.
+- On iOS the frames are rotated to portrait and analyzed unmirrored, so text reads correctly. A front-camera preview layer is mirrored, so an app drawing boxes over it flips them horizontally; `Camera.shared.detections()` tells Swift code whether the front camera is in use.
+- Swift code in the app can attach `Camera.shared.session` to an `AVCaptureVideoPreviewLayer` and read `Camera.shared.detections()` for the face boxes, each recognized text with its box, and the analyzed frame size.
 
 Errors:
 

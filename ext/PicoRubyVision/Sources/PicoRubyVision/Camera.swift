@@ -7,6 +7,7 @@ public struct Detections: Sendable {
     public let faces: [CGRect]
     public let texts: [RecognizedText]
     public let frameSize: CGSize
+    public let front: Bool
     public let seq: Int64
 }
 
@@ -21,6 +22,7 @@ public final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private var faces: [CGRect] = []
     private var texts: [RecognizedText] = []
     private var frameSize = CGSize.zero
+    private var front = true
     private var seq: Int64 = 0
     private var intervalMs: UInt64 = 500
     private var textIntervalMs: UInt64 = 2000
@@ -32,13 +34,14 @@ public final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     }
 
     public func detections() -> Detections {
-        lock.withLock { Detections(faces: faces, texts: texts, frameSize: frameSize, seq: seq) }
+        lock.withLock { Detections(faces: faces, texts: texts, frameSize: frameSize, front: front, seq: seq) }
     }
 
     func start(front: Bool, intervalMs: Int64, textIntervalMs: Int64) {
         lock.withLock {
             self.intervalMs = UInt64(max(intervalMs, 0))
             self.textIntervalMs = UInt64(max(textIntervalMs, 0))
+            self.front = front
             if capture == nil { state = "starting" }
         }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
@@ -101,7 +104,7 @@ public final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             return
         }
         let session = AVCaptureSession()
-        if session.canSetSessionPreset(.vga640x480) { session.sessionPreset = .vga640x480 }
+        if session.canSetSessionPreset(.hd1280x720) { session.sessionPreset = .hd1280x720 }
         guard session.canAddInput(input) else {
             setState("error: camera input rejected")
             return
@@ -118,9 +121,9 @@ public final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         #if os(iOS)
         if let connection = output.connection(with: .video) {
             if connection.isVideoRotationAngleSupported(90) { connection.videoRotationAngle = 90 }
-            if front && connection.isVideoMirroringSupported {
+            if connection.isVideoMirroringSupported {
                 connection.automaticallyAdjustsVideoMirroring = false
-                connection.isVideoMirrored = true
+                connection.isVideoMirrored = false
             }
         }
         #endif
