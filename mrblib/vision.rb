@@ -12,9 +12,9 @@ module Vision
   def self.parse_faces(tsv)
     faces = []
     tsv.split("\n").each do |line|
-      x, y, width, height, mouth_open, smile, brow = line.split("\t")
+      x, y, width, height, mouth_open, smile, brow, turn = line.split("\t")
       faces << { x: x.to_f, y: y.to_f, width: width.to_f, height: height.to_f,
-                 mouth_open: mouth_open.to_f, smile: smile.to_f, brow: brow.to_f }
+                 mouth_open: mouth_open.to_f, smile: smile.to_f, brow: brow.to_f, turn: turn.to_f }
     end
     faces
   end
