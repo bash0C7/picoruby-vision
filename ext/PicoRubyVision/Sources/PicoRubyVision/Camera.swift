@@ -4,7 +4,7 @@ import Foundation
 import Vision
 
 public struct Detections: Sendable {
-    public let faces: [CGRect]
+    public let faces: [FaceInfo]
     public let texts: [RecognizedText]
     public let frameSize: CGSize
     public let front: Bool
@@ -19,7 +19,7 @@ public final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private var capture: AVCaptureSession?
 
     private var state = "stopped"
-    private var faces: [CGRect] = []
+    private var faces: [FaceInfo] = []
     private var texts: [RecognizedText] = []
     private var frameSize = CGSize.zero
     private var front = true
@@ -141,7 +141,7 @@ public final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         let size = CGSize(width: CVPixelBufferGetWidth(pixels), height: CVPixelBufferGetHeight(pixels))
         let handler = VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .up)
         do {
-            let foundFaces = faceDue ? try faceBoxes(with: handler) : nil
+            let foundFaces = faceDue ? try faceInfos(with: handler) : nil
             let foundTexts = textDue ? try recognizedTexts(with: handler) : nil
             lock.withLock {
                 if let foundFaces {

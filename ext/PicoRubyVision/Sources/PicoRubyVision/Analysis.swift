@@ -34,18 +34,52 @@ func recognizedTexts(with handler: VNImageRequestHandler) throws -> [RecognizedT
     }
 }
 
-func faceBoxes(with handler: VNImageRequestHandler) throws -> [CGRect] {
-    let request = VNDetectFaceRectanglesRequest()
+public struct FaceInfo: Sendable {
+    public let box: CGRect
+    public let mouthOpen: Double
+    public let smile: Double
+    public let brow: Double
+}
+
+private func mean(_ values: [CGFloat]) -> Double {
+    values.isEmpty ? 0 : Double(values.reduce(0, +)) / Double(values.count)
+}
+
+func faceInfo(_ face: VNFaceObservation) -> FaceInfo {
+    var mouthOpen = 0.0
+    var smile = 0.0
+    var brow = 0.0
+    let landmarks = face.landmarks
+    let outer = landmarks?.outerLips?.normalizedPoints ?? []
+    let inner = landmarks?.innerLips?.normalizedPoints ?? []
+    if let left = outer.min(by: { $0.x < $1.x }), let right = outer.max(by: { $0.x < $1.x }), right.x > left.x {
+        let width = Double(right.x - left.x)
+        smile = (Double(left.y + right.y) / 2 - mean(outer.map(\.y))) / width
+        if let top = inner.map(\.y).max(), let bottom = inner.map(\.y).min() {
+            mouthOpen = Double(top - bottom) / width
+        }
+    }
+    if let leftBrow = landmarks?.leftEyebrow?.normalizedPoints, let rightBrow = landmarks?.rightEyebrow?.normalizedPoints,
+       let leftEye = landmarks?.leftEye?.normalizedPoints, let rightEye = landmarks?.rightEye?.normalizedPoints {
+        brow = (mean(leftBrow.map(\.y)) + mean(rightBrow.map(\.y))) / 2 - (mean(leftEye.map(\.y)) + mean(rightEye.map(\.y))) / 2
+    }
+    return FaceInfo(box: face.boundingBox, mouthOpen: mouthOpen, smile: smile, brow: brow)
+}
+
+func faceInfos(with handler: VNImageRequestHandler) throws -> [FaceInfo] {
+    let request = VNDetectFaceLandmarksRequest()
     try handler.perform([request])
-    return (request.results ?? []).map(\.boundingBox)
+    return (request.results ?? []).map(faceInfo)
 }
 
 func joinedText(_ texts: [RecognizedText]) -> String {
     texts.map(\.string).joined(separator: "\n")
 }
 
-func faceLines(_ boxes: [CGRect]) -> String {
-    boxes.map { "\($0.origin.x)\t\($0.origin.y)\t\($0.width)\t\($0.height)" }.joined(separator: "\n")
+func faceLines(_ faces: [FaceInfo]) -> String {
+    faces.map { f in
+        "\(f.box.origin.x)\t\(f.box.origin.y)\t\(f.box.width)\t\(f.box.height)\t\(f.mouthOpen)\t\(f.smile)\t\(f.brow)"
+    }.joined(separator: "\n")
 }
 
 func recognizeText(with handler: VNImageRequestHandler) throws -> String {
@@ -53,5 +87,5 @@ func recognizeText(with handler: VNImageRequestHandler) throws -> String {
 }
 
 func detectFaces(with handler: VNImageRequestHandler) throws -> String {
-    faceLines(try faceBoxes(with: handler))
+    faceLines(try faceInfos(with: handler))
 }

@@ -18,7 +18,7 @@ puts "#{snap[:faces].size} faces, text: #{snap[:text]}"
 
 ```ruby
 Vision.recognize_text(path)   # => String, one recognized line per line
-Vision.detect_faces(path)     # => [{x:, y:, width:, height:}, ...]
+Vision.detect_faces(path)     # => [{x:, y:, width:, height:, mouth_open:, smile:, brow:}, ...]
 
 Vision::Camera.start(position: :front, interval_ms: 500, text_interval_ms: 2000)
 Vision::Camera.snapshot       # => {state:, faces:, text:, seq:}
@@ -26,6 +26,7 @@ Vision::Camera.stop
 ```
 
 - Face boxes are normalized to 0..1 with the origin at the lower left, as Vision reports them.
+- Each face also carries three numbers from `VNDetectFaceLandmarksRequest`, in units of the face's own size: `mouth_open` (inner lip gap over mouth width), `smile` (how far the mouth corners sit above the lips' mean height, over mouth width; negative when they droop), and `brow` (eyebrow height above the eyes). They are 0 when a landmark is missing.
 - `Camera.start` returns at once. The camera runs on its own queue, detects faces every `interval_ms` and recognizes text every `text_interval_ms`, and keeps only the latest result. `snapshot` reads that result without blocking.
 - `snapshot[:seq]` increases with every analyzed frame.
 - `snapshot[:state]` is `"starting"`, `"running"`, `"stopped"`, `"denied"` (no camera permission), `"unavailable"` (no camera), or `"error: ..."`.
