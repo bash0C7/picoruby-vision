@@ -1,28 +1,45 @@
 import AVFoundation
+import CoreGraphics
 import Foundation
 import Vision
 
-final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
-    static let shared = Camera()
+public struct Detections: Sendable {
+    public let faces: [CGRect]
+    public let texts: [RecognizedText]
+    public let frameSize: CGSize
+    public let seq: Int64
+}
+
+public final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
+    public static let shared = Camera()
 
     private let queue = DispatchQueue(label: "picoruby.vision.camera")
     private let lock = NSLock()
-    private var session: AVCaptureSession?
+    private var capture: AVCaptureSession?
 
     private var state = "stopped"
-    private var faces = ""
-    private var text = ""
+    private var faces: [CGRect] = []
+    private var texts: [RecognizedText] = []
+    private var frameSize = CGSize.zero
     private var seq: Int64 = 0
     private var intervalMs: UInt64 = 500
     private var textIntervalMs: UInt64 = 2000
     private var facesAt: UInt64 = 0
     private var textAt: UInt64 = 0
 
+    public var session: AVCaptureSession? {
+        lock.withLock { capture }
+    }
+
+    public func detections() -> Detections {
+        lock.withLock { Detections(faces: faces, texts: texts, frameSize: frameSize, seq: seq) }
+    }
+
     func start(front: Bool, intervalMs: Int64, textIntervalMs: Int64) {
         lock.withLock {
             self.intervalMs = UInt64(max(intervalMs, 0))
             self.textIntervalMs = UInt64(max(textIntervalMs, 0))
-            if session == nil { state = "starting" }
+            if capture == nil { state = "starting" }
         }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
@@ -42,18 +59,20 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unc
 
     func stop() {
         queue.async {
-            self.session?.stopRunning()
-            self.session = nil
-            self.lock.withLock {
+            let running = self.lock.withLock { () -> AVCaptureSession? in
+                let s = self.capture
+                self.capture = nil
                 self.state = "stopped"
-                self.faces = ""
-                self.text = ""
+                self.faces = []
+                self.texts = []
+                return s
             }
+            running?.stopRunning()
         }
     }
 
     func snapshot() -> (state: String, faces: String, text: String, seq: Int64) {
-        lock.withLock { (state, faces, text, seq) }
+        lock.withLock { (state, faceLines(faces), joinedText(texts), seq) }
     }
 
     private func setState(_ value: String) {
@@ -81,21 +100,21 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unc
             setState("error: \(error.localizedDescription)")
             return
         }
-        let capture = AVCaptureSession()
-        if capture.canSetSessionPreset(.vga640x480) { capture.sessionPreset = .vga640x480 }
-        guard capture.canAddInput(input) else {
+        let session = AVCaptureSession()
+        if session.canSetSessionPreset(.vga640x480) { session.sessionPreset = .vga640x480 }
+        guard session.canAddInput(input) else {
             setState("error: camera input rejected")
             return
         }
-        capture.addInput(input)
+        session.addInput(input)
         let output = AVCaptureVideoDataOutput()
         output.alwaysDiscardsLateVideoFrames = true
         output.setSampleBufferDelegate(self, queue: queue)
-        guard capture.canAddOutput(output) else {
+        guard session.canAddOutput(output) else {
             setState("error: video output rejected")
             return
         }
-        capture.addOutput(output)
+        session.addOutput(output)
         #if os(iOS)
         if let connection = output.connection(with: .video) {
             if connection.isVideoRotationAngleSupported(90) { connection.videoRotationAngle = 90 }
@@ -105,28 +124,32 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unc
             }
         }
         #endif
-        capture.startRunning()
-        session = capture
-        setState("running")
+        session.startRunning()
+        lock.withLock {
+            capture = session
+            state = "running"
+        }
     }
 
-    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+    public func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         let now = DispatchTime.now().uptimeNanoseconds / 1_000_000
         let (faceDue, textDue) = lock.withLock { (now - facesAt >= intervalMs, now - textAt >= textIntervalMs) }
         guard faceDue || textDue, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        let size = CGSize(width: CVPixelBufferGetWidth(pixels), height: CVPixelBufferGetHeight(pixels))
         let handler = VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .up)
         do {
-            let foundFaces = faceDue ? try detectFaces(with: handler) : nil
-            let foundText = textDue ? try recognizeText(with: handler) : nil
+            let foundFaces = faceDue ? try faceBoxes(with: handler) : nil
+            let foundTexts = textDue ? try recognizedTexts(with: handler) : nil
             lock.withLock {
                 if let foundFaces {
                     faces = foundFaces
                     facesAt = now
                 }
-                if let foundText {
-                    text = foundText
+                if let foundTexts {
+                    texts = foundTexts
                     textAt = now
                 }
+                frameSize = size
                 seq += 1
             }
         } catch {

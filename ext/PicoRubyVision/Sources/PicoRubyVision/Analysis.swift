@@ -1,9 +1,15 @@
+import CoreGraphics
 import Foundation
 import ImageIO
 import Vision
 
 enum AnalysisError: Error {
     case unreadableImage
+}
+
+public struct RecognizedText: Sendable {
+    public let box: CGRect
+    public let string: String
 }
 
 func loadCGImage(path: String) throws -> CGImage {
@@ -14,24 +20,35 @@ func loadCGImage(path: String) throws -> CGImage {
     return image
 }
 
-func recognizeText(with handler: VNImageRequestHandler) throws -> String {
+func recognizedTexts(with handler: VNImageRequestHandler) throws -> [RecognizedText] {
     let request = VNRecognizeTextRequest()
     request.recognitionLanguages = ["ja-JP", "en-US"]
     request.recognitionLevel = .accurate
     request.usesLanguageCorrection = true
     try handler.perform([request])
-    return (request.results ?? [])
-        .compactMap { $0.topCandidates(1).first?.string }
-        .joined(separator: "\n")
+    return (request.results ?? []).compactMap { observation in
+        observation.topCandidates(1).first.map { RecognizedText(box: observation.boundingBox, string: $0.string) }
+    }
+}
+
+func faceBoxes(with handler: VNImageRequestHandler) throws -> [CGRect] {
+    let request = VNDetectFaceRectanglesRequest()
+    try handler.perform([request])
+    return (request.results ?? []).map(\.boundingBox)
+}
+
+func joinedText(_ texts: [RecognizedText]) -> String {
+    texts.map(\.string).joined(separator: "\n")
+}
+
+func faceLines(_ boxes: [CGRect]) -> String {
+    boxes.map { "\($0.origin.x)\t\($0.origin.y)\t\($0.width)\t\($0.height)" }.joined(separator: "\n")
+}
+
+func recognizeText(with handler: VNImageRequestHandler) throws -> String {
+    joinedText(try recognizedTexts(with: handler))
 }
 
 func detectFaces(with handler: VNImageRequestHandler) throws -> String {
-    let request = VNDetectFaceRectanglesRequest()
-    try handler.perform([request])
-    return (request.results ?? [])
-        .map { face in
-            let box = face.boundingBox
-            return "\(box.origin.x)\t\(box.origin.y)\t\(box.width)\t\(box.height)"
-        }
-        .joined(separator: "\n")
+    faceLines(try faceBoxes(with: handler))
 }
